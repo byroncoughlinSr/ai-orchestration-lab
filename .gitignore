@@ -1,0 +1,38 @@
+# --- Secrets & credentials (never commit) ---
+.env
+.env.*
+!.env.example
+*token*.json
+*secret*
+*credential*
+*.pem
+*.key
+
+# --- Runtime data: keep the folders, ignore their contents ---
+logs/*
+!logs/.gitkeep
+outputs/*
+!outputs/.gitkeep
+inbox/*
+!inbox/.gitkeep
+
+# --- Raw API captures (may contain credentials or private data) ---
+*.response.json
+*_dump.json
+doc_output.txt
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+
+# --- Editor / OS ---
+.vscode/
+.idea/
+*.swp
+.DS_Store
