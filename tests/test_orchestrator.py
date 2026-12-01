@@ -148,6 +148,10 @@ class Base(unittest.TestCase):
             return holder["m"]
 
         kw.setdefault("handoff_delay", 0)   # delay tests set it explicitly
+        self.usage_calls = []
+        kw.setdefault("usage_reporter", lambda sessions, run=None: (
+            self.usage_calls.append((dict(sessions), run)) or
+            {"status": "sent", "events": len(sessions)}))
         o = Orchestrator("AI in education", api=api, monitor_factory=factory,
                          output_dir=self.out, log=self.logs.append,
                          turn_timeout=timeout, **kw)
@@ -683,6 +687,49 @@ class TestDelayConfig(unittest.TestCase):
         with patch.dict("os.environ", {"ORCHESTRATOR_HANDOFF_DELAY": "x"}), \
              patch("sys.stderr"), self.assertRaises(SystemExit):
             orch_mod.main([])
+
+class TestUsageReporting(Base):
+
+    def test_reported_once_after_monitor_stops_with_both_sessions(self):
+        order = []
+        orig_stop = FakeMonitor.stop
+
+        def stop(m, timeout=20):
+            order.append("monitor_stop")
+            return orig_stop(m, timeout)
+
+        o = self.make(usage_reporter=lambda sessions, run=None: (
+            order.append(("usage", dict(sessions), run)) or
+            {"status": "sent", "events": 2}))
+        with patch.object(FakeMonitor, "stop", stop):
+            result = o.run()
+        self.assertEqual(order, ["monitor_stop", ("usage", {
+            "researcher": R_SID, "critic": C_SID}, self.out.name)])
+        self.assertEqual(result.usage, {"status": "sent", "events": 2})
+        self.assertEqual(self.run_json()["usage"]["status"], "sent")
+        self.assertTrue(any("Usage report: sent (2 event(s))" in l
+                            for l in self.logs))
+
+    def test_failed_run_still_reports_the_sessions_it_created(self):
+        scripts = {R_SID: [rec("session_error", R_SID, error="APIError")]}
+        self.make(FakeApi(self.events, scripts)).run()
+        self.assertEqual(self.usage_calls, [({"researcher": R_SID}, self.out.name)])
+
+    def test_not_called_when_no_session_was_created(self):
+        self.make(connected=False).run()
+        self.assertEqual(self.usage_calls, [])
+
+    def test_reporter_error_never_changes_the_run_outcome(self):
+        def boom(sessions, run=None):
+            raise RuntimeError("monitor exploded")
+        result = self.make(usage_reporter=boom).run()
+        self.assertEqual(result.status, COMPLETED)
+        self.assertEqual(result.usage, {"status": "failed", "error": "RuntimeError"})
+        self.assertTrue(self.mon.stopped)
+
+    def test_default_reporter_is_the_usage_module(self):
+        from scripts import usage
+        self.assertIs(Orchestrator("t").usage_reporter, usage.report_sessions)
 
 class TestValidateOutput(unittest.TestCase):
 

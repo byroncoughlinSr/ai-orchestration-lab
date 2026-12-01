@@ -12,7 +12,7 @@ The working workflow is a two-agent collaboration: a **Researcher** writes a str
 
 Python 3.14 in `.venv/`, standard library only (`urllib`, `json`, `pathlib`, `threading`). There are no third-party dependencies, no `requirements.txt` or `pyproject.toml`, and no linter or build step.
 
-Tests use stdlib `unittest` (pytest is not installed) and live in `tests/`. They mock `urlopen`, `request`, `TOKEN_FILE`, the session API and the monitor, so they **never contact OpenWork** or read the real token. Keep it that way.
+Tests use stdlib `unittest` (pytest is not installed) and live in `tests/`. They mock `urlopen`, `request`, `TOKEN_FILE`, the session API and the monitor, so they **never contact OpenWork** or read the real token. Keep it that way. `tests/__init__.py` also points `AI_USAGE_URL`/`AI_USAGE_SPOOL` at a dead address and a temp folder, so tests can never report to the real AI Usage Monitor. In code, resolve injectable dependencies at call time (`fetch = fetch or request`), not as default arguments, or `patch()` in tests will not reach them.
 
 ```bash
 python -m unittest discover -s tests -t .                                    # all tests
@@ -43,6 +43,7 @@ Everything live needs a running OpenWork server at `http://127.0.0.1:40943`. New
 - `agents.py`: roles as data (`AgentSpec`): instructions, OpenWork agent (`openwork`), provider/model per role (Researcher `google/gemini-2.5-flash`, Critic `anthropic/claude-haiku-5-5`; constants at the top of the file), permission rules (`DENY_ALL_TOOLS`), required output sections, and the handoff markers.
 - `monitor.py`: `EventMonitor` (privacy-safe `Record`s from `/event`: IDs, types, statuses, error names; never text, tool input/output or patterns), `resync()` (GET-only reconcile after reconnect, including subagents), `run_listener()` (reconnect with backoff), `BackgroundMonitor` (daemon thread for orchestrators).
 - `orchestrator.py`: Researcher -> Critic run. Starts one monitor for the whole workspace **before** creating sessions, filters to its own sessions and their subagents, sends each prompt exactly once, validates and saves outputs, waits an interruptible handoff delay, and always stops the monitor.
+- `usage.py`: reports each session's token usage (from OpenWork's message `tokens`) to the AI Usage Monitor (`POST 127.0.0.1:3099/api/events`, project `ai-orchestration-lab`, feature `orchestrator/<role>`, `event_uid` `openwork:<message id>` so re-reporting never double-counts). Falls back to the monitor's spool when it is down; never raises. The orchestrator calls it after every run; backfill with `python -m scripts.usage outputs/orchestrator_*/run.json`. Prices live in the monitor's `model_prices` table.
 - `event_handler.py`, `test_events.py`, `test_permission_event.py`, `inspect_*.py`, `preview_session.py`, `gateway_probe.py`: earlier exploration and test scripts.
 
 Gateway URL shapes: server-level endpoints sit at the root (`/health`, `/whoami`, `/workspaces`). OpenCode's API is proxied under `/w/<ws>/opencode/...` (`/doc`, `/provider`, `/agent`, `/session...`, `/event`, `/permission`, `/question`, `/auth/{provider}`, `/instance/dispose`).

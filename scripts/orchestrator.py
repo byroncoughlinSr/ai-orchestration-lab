@@ -16,6 +16,8 @@ Sequence:
   4. Critic: create session, send the prompt once, wait, read, validate
      and save the review
   5. stop the monitor (always, also on failure or exception)
+  6. report each session's token usage to the AI Usage Monitor
+     (scripts.usage; read-only GET of the messages, never raises)
 
 Safeguards:
   - permission request or question in one of our sessions: the run pauses
@@ -45,7 +47,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Protocol
 
-from scripts import sessions
+from scripts import sessions, usage
 from scripts.agents import CRITIC, RESEARCHER, AgentSpec, critique_task, research_task
 from scripts.config import LOGS_DIR, OUTPUTS_DIR
 from scripts.monitor import BackgroundMonitor, EventMonitor, MonitorState, Record
@@ -111,6 +113,7 @@ class RunResult:
     # reason it could not be read
     diagnostics: dict[str, dict[str, Any]] = field(default_factory=dict)
     handoff_delay_seconds: float = 0
+    usage: dict[str, Any] = field(default_factory=dict)  # AI Usage Monitor report
     outputs: dict[str, str] = field(default_factory=dict)   # name -> path
     monitor_stopped: bool = False
 
@@ -188,6 +191,7 @@ class Orchestrator:
         researcher: AgentSpec = RESEARCHER,
         critic: AgentSpec = CRITIC,
         handoff_delay: float = HANDOFF_DELAY_SECONDS,
+        usage_reporter: Callable[..., dict[str, Any]] | None = usage.report_sessions,
     ) -> None:
         if not isinstance(topic, str) or not topic.strip():
             raise ValueError("Topic cannot be empty.")
@@ -202,6 +206,7 @@ class Orchestrator:
         self.clock = clock
         self.researcher, self.critic = researcher, critic
         self.handoff_delay = validate_delay(handoff_delay)
+        self.usage_reporter = usage_reporter
 
         self._cond = threading.Condition()
         self._records: list[Record] = []
@@ -447,8 +452,22 @@ class Orchestrator:
         finally:
             result.monitor_stopped = bool(self.monitor.stop())
 
+        self._report_usage(result)
         self._report(result)
         return result
+
+    def _report_usage(self, result: RunResult) -> None:
+        """Token usage of every session this run created, whatever the
+        outcome (failed turns can still have spent tokens)."""
+        if not result.sessions or self.usage_reporter is None:
+            return
+        try:
+            result.usage = self.usage_reporter(dict(result.sessions),
+                                               run=self.output_dir.name)
+        except Exception as exc:  # noqa: BLE001
+            result.usage = {"status": "failed", "error": type(exc).__name__}
+        self.log(f"Usage report: {result.usage.get('status')} "
+                 f"({result.usage.get('events', 0)} event(s))")
 
     def _report(self, result: RunResult) -> None:
         if result.status == PAUSED and result.pending:
