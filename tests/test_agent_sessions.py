@@ -200,10 +200,14 @@ class TestAbortSession(unittest.TestCase):
 
 class TestAgentSpecs(unittest.TestCase):
 
-    def test_both_roles_are_text_only_on_gemini_flash(self):
+    def test_each_role_has_its_own_model(self):
+        self.assertEqual(RESEARCHER.model_label, "google/gemini-2.5-flash")
+        self.assertEqual(CRITIC.model_label, "anthropic/claude-haiku-5-5")
+        self.assertNotEqual(RESEARCHER.provider_id, CRITIC.provider_id)
+
+    def test_both_roles_are_text_only(self):
         for spec in (RESEARCHER, CRITIC):
             self.assertEqual(spec.permission_rules, DENY_ALL_TOOLS)
-            self.assertEqual(spec.model_label, "google/gemini-2.5-flash")
             self.assertEqual(spec.agent, "openwork")
             self.assertIn("no tools", spec.instructions)
             # spec builds a valid session body

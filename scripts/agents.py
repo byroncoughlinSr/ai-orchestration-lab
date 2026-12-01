@@ -2,8 +2,8 @@
 
 Each AgentSpec says which OpenWork agent and model to run, what the role's
 instructions are, and which session permission rules to create the session
-with. Swapping a role to another provider later (Gemini, Claude) only means
-changing provider_id / model_id here.
+with. Each role sets its own provider_id / model_id below; swapping a
+role's model only means changing those constants.
 
 Both roles are text-only: their sessions are created with a deny-everything
 ruleset, so any tool the model tries (read, bash, write, webfetch, ...) is
@@ -25,14 +25,20 @@ DENY_ALL_TOOLS: tuple[dict[str, str], ...] = (
 # The workspace default agent. The role comes from the instructions below.
 DEFAULT_OPENWORK_AGENT = "openwork"
 
-# Model for both roles. On 2026-11-30 the opencode free tier hit its daily
-# limit; the first Gemini key was rejected by Google, so Groq
-# (openai/gpt-oss-120b) was used for a while. Groq's per-minute token limit
-# cut off the Critic in the first orchestrated run. Now a new Gemini key
-# (from the API key inventory) is connected in OpenWork and both roles use
-# gemini-2.5-flash. Groq stays connected as a fallback.
-ROLE_PROVIDER_ID = "google"
-ROLE_MODEL_ID = "gemini-2.5-flash"
+# Each role has its own model, so the Critic is a different model family
+# from the Researcher it reviews. Providers are connected in OpenWork (keys
+# live there, not here): google, anthropic, and groq as a fallback.
+# History (2026-11-30): opencode free tier hit its daily limit; the first
+# Gemini key was invalid; Groq's per-minute token limit cut off a Critic
+# turn; both roles then ran on Gemini until the Critic moved to Claude.
+RESEARCHER_PROVIDER_ID = "google"
+RESEARCHER_MODEL_ID = "gemini-2.5-flash"
+CRITIC_PROVIDER_ID = "anthropic"
+CRITIC_MODEL_ID = "claude-haiku-5-5"
+
+# Defaults for any other AgentSpec.
+ROLE_PROVIDER_ID = RESEARCHER_PROVIDER_ID
+ROLE_MODEL_ID = RESEARCHER_MODEL_ID
 
 REPORT_START = "<<<RESEARCH_REPORT_START>>>"
 REPORT_END = "<<<RESEARCH_REPORT_END>>>"
@@ -73,6 +79,8 @@ NO_TOOLS_NOTE = (
 RESEARCHER = AgentSpec(
     name="researcher",
     title="Researcher",
+    provider_id=RESEARCHER_PROVIDER_ID,
+    model_id=RESEARCHER_MODEL_ID,
     instructions=f"""\
 # Role: Researcher
 
@@ -103,6 +111,8 @@ Write the report only: no preamble and no follow-up questions.""",
 CRITIC = AgentSpec(
     name="critic",
     title="Critic",
+    provider_id=CRITIC_PROVIDER_ID,
+    model_id=CRITIC_MODEL_ID,
     instructions=f"""\
 # Role: Critic
 
