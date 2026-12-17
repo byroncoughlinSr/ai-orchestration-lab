@@ -8,6 +8,7 @@ import http.client
 import json
 import urllib.error
 import urllib.request
+from pathlib import Path
 from typing import Any, Iterator
 
 from scripts.config import GATEWAY_URL, TOKEN_FILE, WORKSPACE_ID
@@ -27,11 +28,14 @@ class StreamClosed(Exception):
     """The server ended an event stream normally (EOF), not via an error."""
 
 
-def load_client_token() -> str:
-    """Load the OpenWork client token without displaying it."""
+def load_client_token(token_file: Path | None = None) -> str:
+    """Load the OpenWork client token without displaying it.
+
+    `token_file` defaults to config.TOKEN_FILE (another machine or install
+    can pass its own)."""
 
     try:
-        credentials = json.loads(TOKEN_FILE.read_text())
+        credentials = json.loads((token_file or TOKEN_FILE).read_text())
         token = credentials["credentials"]["clientToken"]
 
     except (OSError, json.JSONDecodeError, KeyError, TypeError) as exc:
@@ -45,15 +49,23 @@ def load_client_token() -> str:
     return token
 
 
-def build_url(path: str) -> str:
-    """Build a URL for an OpenCode API endpoint in our workspace."""
+def build_url(path: str, *, base_url: str | None = None,
+              workspace: str | None = None) -> str:
+    """Build a URL for an OpenCode API endpoint in a workspace (default:
+    config.GATEWAY_URL and config.WORKSPACE_ID)."""
 
     path = path.lstrip("/")
 
     return (
-        f"{GATEWAY_URL.rstrip('/')}"
-        f"/w/{WORKSPACE_ID}/opencode/{path}"
+        f"{(base_url or GATEWAY_URL).rstrip('/')}"
+        f"/w/{workspace or WORKSPACE_ID}/opencode/{path}"
     )
+
+
+def build_root_url(path: str, *, base_url: str | None = None) -> str:
+    """URL of a server-level endpoint (/health, /workspaces, ...)."""
+
+    return f"{(base_url or GATEWAY_URL).rstrip('/')}/{path.lstrip('/')}"
 
 
 def request(
@@ -61,10 +73,35 @@ def request(
     path: str,
     body: dict[str, Any] | None = None,
     timeout: int = 15,
+    *,
+    base_url: str | None = None,
+    workspace: str | None = None,
+    token_file: Path | None = None,
 ) -> Any:
-    """Send an authenticated request through the OpenWork gateway."""
+    """Send an authenticated request to the OpenCode API of a workspace
+    through the OpenWork gateway (defaults: the lab's settings)."""
 
-    token = load_client_token()
+    return _send(method, build_url(path, base_url=base_url, workspace=workspace),
+                 path, body, timeout, load_client_token(token_file))
+
+
+def request_root(
+    method: str,
+    path: str,
+    timeout: int = 15,
+    *,
+    base_url: str | None = None,
+    token_file: Path | None = None,
+) -> Any:
+    """Send an authenticated request to a server-level gateway endpoint
+    (/health, /whoami, /workspaces, /workspace/<id>/mcp)."""
+
+    return _send(method, build_root_url(path, base_url=base_url), path, None,
+                 timeout, load_client_token(token_file))
+
+
+def _send(method: str, url: str, path: str, body: dict[str, Any] | None,
+          timeout: int, token: str) -> Any:
 
     headers = {
         "Authorization": f"Bearer {token}",
@@ -78,7 +115,7 @@ def request(
         headers["Content-Type"] = "application/json"
 
     http_request = urllib.request.Request(
-        url=build_url(path),
+        url=url,
         data=data,
         headers=headers,
         method=method.upper(),
@@ -132,6 +169,10 @@ def request(
 def listen_events(
     path: str = "event",
     timeout: int = 60,
+    *,
+    base_url: str | None = None,
+    workspace: str | None = None,
+    token_file: Path | None = None,
 ) -> Iterator[dict[str, Any]]:
     """Listen to a Server-Sent Events stream through OpenWork.
 
@@ -142,7 +183,7 @@ def listen_events(
     possible: a reconnect starts fresh.
     """
 
-    token = load_client_token()
+    token = load_client_token(token_file)
 
     headers = {
         "Authorization": f"Bearer {token}",
@@ -150,7 +191,7 @@ def listen_events(
     }
 
     http_request = urllib.request.Request(
-        url=build_url(path),
+        url=build_url(path, base_url=base_url, workspace=workspace),
         headers=headers,
         method="GET",
     )
