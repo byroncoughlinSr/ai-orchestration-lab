@@ -87,3 +87,7 @@ assessment/   read-only system assessment package
 tests/        unittest suite (offline)
 inbox/ outputs/ logs/ shared/   runtime folders (contents ignored by git)
 ```
+
+## License
+
+MIT. See [LICENSE](LICENSE).
