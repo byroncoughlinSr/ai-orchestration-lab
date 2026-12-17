@@ -4,6 +4,10 @@ A small Python lab for orchestrating [OpenCode](https://opencode.ai) agents thro
 [OpenWork](https://github.com/different-ai/openwork) server, with a person in the loop for every
 permission request.
 
+This is a **learning project** for teaching AI orchestration concepts through hands-on experiments, not
+production software. The [Training Guide](docs/TRAINING_GUIDE.md) explains the goals, the architecture,
+what was learned at each stage, and exercises.
+
 Python only orchestrates here. It talks to the OpenWork gateway, and OpenWork/OpenCode creates the
 sessions, builds the agent prompts, enforces the permission rules, calls the model provider and emits
 events. The Python code never calls a model provider directly and never holds a provider API key.
