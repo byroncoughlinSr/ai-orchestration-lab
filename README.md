@@ -50,6 +50,7 @@ python -m scripts.orchestrator --live           # one Researcher -> Critic run
 python -m scripts.monitor [--session ID]        # read-only event monitor
 python -m assessment --project PATH [--save DIR]  # read-only system assessment
 python -m scripts.gateway_probe                 # read-only checks: health, workspaces, providers, agents
+python -m scripts.boundary_test                 # live permission-boundary test (three short prompts)
 ```
 
 Orchestrator options: `--topic TEXT`, `--timeout SECONDS` (per agent turn, default 300) and
