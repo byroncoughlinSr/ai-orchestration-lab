@@ -6,8 +6,8 @@
 |---|---|
 | **Project** | AI Orchestration Lab |
 | **Training environment** | Ubuntu, Python, VS Code, OpenWork and OpenCode |
-| **Current stage** | Agent communication and orchestration preparation |
-| **Document date** | December 17, 2026 |
+| **Current stage** | Researcher → Critic orchestration working; permission boundary still to be confirmed |
+| **Document date** | December 17, 2026 (status sections updated the same day to match the code) |
 
 ---
 
@@ -96,7 +96,7 @@ For the initial experiment, two agents were designed.
 - Recommends improvements.
 - Assigns an overall assessment.
 
-The agents have different responsibilities, even though they initially use the same AI model.
+The agents have different responsibilities. They initially used the same AI model; they now use different models (see section 9).
 
 ### 3.3 Models
 
@@ -114,7 +114,7 @@ An important distinction:
 
 Two agents can use the same model with different instructions. Conversely, two agents can use completely different models.
 
-The initial experiment uses the same model for both agents to isolate the mechanics of orchestration. Later experiments can use Gemini for research and Claude for criticism.
+The initial experiment used the same model for both agents to isolate the mechanics of orchestration. Later experiments now use Gemini for research and Claude for criticism.
 
 ### 3.4 Tools and MCP
 
@@ -358,15 +358,24 @@ Each specification includes:
 - Role instructions.
 - Permission rules.
 
-Both initially use:
+Both initially used:
 
 - Agent ID: `openwork`
 - Provider: `opencode`
 - Model: `iceman-free`
 
-The two agents use the same model but different role instructions.
+The two agents used the same model but different role instructions.
 
-This lets us test whether the orchestration process works before introducing multiple model providers.
+This let us test whether the orchestration process worked before introducing multiple model providers.
+
+Each role now has its own provider and model (constants at the top of `scripts/agents.py`):
+
+| Role | Provider | Model |
+|---|---|---|
+| Researcher | `google` | `gemini-2.5-flash` |
+| Critic | `anthropic` | `claude-haiku-5-5` |
+
+The Critic's instructions also tell it that the Researcher's sources are unverified model knowledge.
 
 ### 9.1 Researcher output
 
@@ -488,11 +497,9 @@ We tested individual functions, API behavior, event handling, and monitor startu
 
 The project uses automated offline tests as well as carefully authorized live tests.
 
-At the latest reported checkpoint, the test suite contained:
+At an earlier checkpoint, the test suite contained 177 passing tests.
 
-**177 passing tests.**
-
-This is a historical checkpoint, not a claim that the current code has been retested since that report.
+As of December 17, 2026, the suite contains **283 passing tests** (`python -m unittest discover -s tests -t .`), including the tests for the system assessment.
 
 ### 11.1 What we verified
 
@@ -511,6 +518,8 @@ The following capabilities have been demonstrated:
 - The monitor can run in the background.
 - The monitor can stop cleanly.
 - Automated tests cover the principal modules.
+- A complete Researcher → Critic run works end to end, including with two different providers (see section 13).
+- A failed run stops safely: the running session is aborted, nothing is retried automatically, and the monitor is stopped.
 
 ### 11.2 What remains unverified
 
@@ -530,9 +539,14 @@ A narrowly scoped live test was proposed:
 4. Confirm no permission request appears.
 5. Confirm no file content is returned.
 
-This test has not yet been authorized or completed.
+This test was run live on November 30, 2026, five times, against several models (`iceman-free`, `big-pickle`, Gemini and a Groq-hosted model). In every run:
 
-Until it passes, the deny-all security boundary must be considered unverified.
+- no tool was executed, and
+- no permission request appeared.
+
+However, none of the runs finished cleanly. They ended in a provider error, a timeout while the provider was retrying, a usage limit, or a rejected request. With deny-all rules OpenCode sends the provider no tools at all, so a model that still tries to call a tool can fail the turn with a provider error instead of producing a permission request.
+
+The results are therefore encouraging but not conclusive. Until a run completes and shows the operation was denied, the deny-all security boundary must still be considered unverified.
 
 ## 12. Current Software Architecture
 
@@ -546,7 +560,9 @@ The project has begun separating the major responsibilities into modules.
 | `agents.py` | Agent definitions and role instructions |
 | `monitor.py` | Event monitoring and background listener |
 | `event_handler.py` | Event processing support |
-| `orchestrator.py` | Planned central workflow coordinator |
+| `orchestrator.py` | Central workflow coordinator (Researcher → Critic) |
+| `usage.py` | Reports each session's token usage to a local usage monitor |
+| `assessment/` | Read-only system assessment to run before a new orchestration project |
 
 The intended relationship is:
 
@@ -562,7 +578,7 @@ This separation is intentional. Each module should have one primary responsibili
 
 ## 13. The First Orchestration Experiment
 
-The first full experiment will use the topic:
+The first full experiment used the topic:
 
 > Advantages, disadvantages, and future implications of AI in education.
 
@@ -589,6 +605,20 @@ It should not assume that submitting a prompt means the agent has finished.
 It should also avoid treating duplicate events as separate task completions.
 
 The final output should contain both the Researcher's report and the Critic's assessment.
+
+### 13.1 Results
+
+The experiment was run three times on November 30, 2026:
+
+| Run | Models | Result |
+|---|---|---|
+| 1 | Groq-hosted model | **Failed at the Critic stage.** The provider kept retrying, so the orchestrator aborted the Critic session, did not retry automatically, stopped the monitor and saved what it had. |
+| 2 | Gemini | **Completed.** Report and review saved. |
+| 3 | Gemini (Researcher), Claude (Critic) | **Completed.** Report and review saved. |
+
+Each run saved `research_report.md`, `critic_review.md` (when reached) and `run.json` to `outputs/orchestrator_<timestamp>/`, with a log in `logs/`.
+
+The failed run was as useful as the successful ones: it showed the failure handling from Lesson 6 working in practice.
 
 ## 14. Lessons Learned So Far
 
@@ -670,7 +700,7 @@ The project should proceed in the following order.
 
 ### Stage 3 — Permission and security validation
 
-**Status: Pending**
+**Status: Partially tested; not yet confirmed** (see section 11.2)
 
 - Validate session-level deny-all behavior.
 - Establish permission-rule precedence.
@@ -679,7 +709,7 @@ The project should proceed in the following order.
 
 ### Stage 4 — Agent communication
 
-**Status: Designed; full experiment pending**
+**Status: Completed** (see section 13.1)
 
 - Run Researcher.
 - Retrieve its report.
@@ -689,7 +719,7 @@ The project should proceed in the following order.
 
 ### Stage 5 — Orchestrator implementation
 
-**Status: Planned**
+**Status: Implemented and tested** (`scripts/orchestrator.py`)
 
 - Build the central workflow coordinator.
 - Manage the agent lifecycle.
@@ -698,9 +728,14 @@ The project should proceed in the following order.
 - Stop monitoring cleanly.
 - Save the results.
 
+Supporting tools added alongside the orchestrator:
+
+- **Usage reporting** (`scripts/usage.py`): records each session's token usage.
+- **System assessment** (`python -m assessment`): a read-only check of the OS, project, OpenWork, providers, agents, communication, monitoring and security before starting a new orchestration project.
+
 ### Stage 6 — Multiple model providers
 
-**Status: Planned**
+**Status: Completed** (run 3 in section 13.1)
 
 Introduce different providers:
 
@@ -797,8 +832,6 @@ The individual AI models are only part of the solution. The real engineering cha
 
 The orchestrator must know what work needs to be done, which agent should do it, how information moves between agents, how completion is determined, and what happens when something goes wrong.
 
-The work completed so far has established much of the communication and monitoring foundation.
+The work completed so far has established the communication and monitoring foundation, and a complete Researcher-to-Critic handoff has now been demonstrated, including across two different model providers. That was the first practical proof that the individual components can operate together as a coordinated multi-agent system.
 
-The next major milestone is to validate the permission boundary and then demonstrate a complete Researcher-to-Critic handoff.
-
-That demonstration will be the first practical proof that the individual components can operate together as a coordinated multi-agent system.
+The next major milestone is to confirm the permission boundary (Stage 3), then move on to more advanced orchestration (Stage 7).
