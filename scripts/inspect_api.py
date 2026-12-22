@@ -2,15 +2,8 @@
 
 import json
 import urllib.request
-from pathlib import Path
 
-BASE_URL = "http://127.0.0.1:40943"
-WORKSPACE_ID = "ws_33e5179fd174"
-
-TOKEN_FILE = Path.home() / (
-    ".config/com.differentai.openwork.dev/"
-    "openwork-server-tokens.json"
-)
+from scripts.gateway import build_url, load_client_token
 
 def inspect_schema_definitions(document):
     """Print referenced schemas needed by the orchestrator."""
@@ -50,14 +43,11 @@ def inspect_schema_definitions(document):
 
 
 def main():
-    # Read the client token privately.
-    credentials = json.loads(TOKEN_FILE.read_text())
-    token = credentials["credentials"]["clientToken"]
+    # Read the client token privately. Address and workspace come from
+    # scripts.config (found automatically).
+    token = load_client_token()
 
-    url = (
-        f"{BASE_URL}/w/{WORKSPACE_ID}"
-        "/opencode/doc"
-    )
+    url = build_url("doc")
 
     request = urllib.request.Request(
         url,

@@ -1,7 +1,7 @@
 import json
 
 from scripts.sessions import build_session_payload
-from scripts.gateway import build_url
+from scripts.config import GATEWAY_URL, WORKSPACE_ID
 
 
 def main():
@@ -11,7 +11,10 @@ def main():
     print("--------------------------------")
 
     print("Endpoint:")
-    print(build_url("api/session"))
+    # Shown without contacting OpenWork: the workspace is looked up only
+    # when a request is really sent (unless OPENWORK_WORKSPACE is set).
+    print(f"{GATEWAY_URL or '<gateway>'}/w/{WORKSPACE_ID or '<lab workspace>'}"
+          "/opencode/api/session")
 
     print("\nRequest body:")
     print(json.dumps(payload, indent=2))

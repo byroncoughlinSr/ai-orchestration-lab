@@ -10,7 +10,7 @@ from typing import Any, Callable
 
 from assessment.model import Report
 from assessment.safety import SafeHttp, SafetyError, Scrubber, first_existing
-from scripts.config import GATEWAY_URL
+from scripts.config import GATEWAY_URL, gateway_url_from_state, openwork_config_candidates
 from scripts.gateway import GatewayError
 
 HOME = Path.home()
@@ -30,29 +30,26 @@ class Settings:
 
 
 def openwork_config_dirs(home: Path = HOME) -> list[Path]:
-    """OpenWork desktop config folders (release and dev builds)."""
-    return sorted(p for p in (home / ".config").glob("com.differentai.openwork*")
-                  if p.is_dir())
+    """OpenWork desktop config folders (release and dev builds), in the
+    order scripts.config prefers them, then any other variant."""
+    found = [p for p in openwork_config_candidates(home) if p.is_dir()]
+    found += sorted(p for p in (home / ".config").glob("com.differentai.openwork*")
+                    if p.is_dir() and p not in found)
+    return found
 
 
-def discover_url(config_dir: Path | None, explicit: str | None) -> tuple[str, str]:
-    """Gateway URL and how it was found."""
+def discover_url(config_dir: Path | None, explicit: str | None) -> tuple[str | None, str]:
+    """Gateway URL and how it was found (None if not found)."""
     if explicit:
         return explicit, "command line"
     if os.environ.get("OPENWORK_URL"):
         return os.environ["OPENWORK_URL"], "OPENWORK_URL"
-    if config_dir:
-        try:
-            state = json.loads((config_dir / "openwork-server-state.json").read_text())
-            ports = [p for p in (state.get("workspacePorts") or {}).values()
-                     if isinstance(p, int)]
-            if state.get("preferredPort"):
-                ports.insert(0, state["preferredPort"])
-            if ports:
-                return f"http://127.0.0.1:{ports[0]}", "openwork-server-state.json"
-        except (OSError, ValueError, AttributeError):
-            pass
-    return GATEWAY_URL, "lab default (scripts/config.py)"
+    url = gateway_url_from_state(config_dir)
+    if url:
+        return url, "openwork-server-state.json"
+    if GATEWAY_URL:
+        return GATEWAY_URL, "scripts/config.py"
+    return None, "not found"
 
 
 def credential_stores(config_dir: Path | None, home: Path = HOME) -> list[Path]:

@@ -50,6 +50,11 @@ def check_openwork(ctx: Context) -> None:
     else:
         ctx.add(a, "client token", CONFIGURED, FAIL, "token file not found",
                 str(ctx.token_file or "none"))
+    if not ctx.base_url:
+        ctx.add(a, "gateway address", CONFIGURED, FAIL,
+                "not found (start OpenWork, or pass --openwork-url / set OPENWORK_URL)",
+                "openwork-server-state.json")
+        return
     ctx.add(a, "gateway address", CONFIGURED, PASS, ctx.base_url, f"from {ctx.url_source}")
 
     ok, health = ctx.get("root", "health")

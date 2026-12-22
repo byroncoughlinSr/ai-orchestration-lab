@@ -362,6 +362,15 @@ class TestFailures(Base):
         self.assertEqual(self.api.calls("create"), [])
         self.assertEqual(self.api.calls("prompt"), [])
 
+    def test_missing_workspace_sends_nothing(self):
+        err = GatewayError("OpenWork has no workspace for /x: add the folder.")
+        with patch.object(orch_mod.gateway, "lab_workspace", side_effect=err):
+            result = self.make().run()
+        self.check_failed(result, "setup", "no workspace for /x")
+        self.assertIn("Nothing was sent", result.reason)
+        self.assertEqual(self.api.calls("create"), [])
+        self.assertEqual(self.api.calls("prompt"), [])
+
     def test_gateway_error_on_create_fails_and_stops_monitor(self):
         api = FakeApi(self.events)
         api.create_error = GatewayError("HTTP 400", 400)
@@ -839,6 +848,33 @@ class TestWiringAndCli(unittest.TestCase):
         req.assert_not_called()
         greq.assert_not_called()
         run.assert_not_called()
+
+    def test_topic_file_preview_is_offline(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "input.txt"
+            path.write_text("Customer email\nPlease refund order 123.\n")
+            with patch("scripts.gateway.request") as greq, \
+                 patch.object(orch_mod, "preview") as prev:
+                self.assertEqual(orch_mod.main(["--topic-file", str(path)]), 0)
+            greq.assert_not_called()
+            self.assertEqual(prev.call_args.args[0],
+                             "Customer email\nPlease refund order 123.")
+
+    def test_topic_file_problems_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            empty = Path(tmp) / "empty.txt"
+            empty.write_text("  \n")
+            big = Path(tmp) / "big.txt"
+            big.write_text("x" * (orch_mod.MAX_TOPIC_FILE_CHARS + 1))
+            for path in (Path(tmp) / "missing.txt", empty, big):
+                with self.assertRaises(ValueError):
+                    orch_mod.read_topic_file(path)
+                with patch("sys.stderr"), self.assertRaises(SystemExit):
+                    orch_mod.main(["--topic-file", str(path)])
+
+    def test_topic_and_topic_file_are_exclusive(self):
+        with patch("sys.stderr"), self.assertRaises(SystemExit):
+            orch_mod.main(["--topic", "a", "--topic-file", "b.txt"])
 
     def test_empty_topic_refused(self):
         with self.assertRaises(ValueError):

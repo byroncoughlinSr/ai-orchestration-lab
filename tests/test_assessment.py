@@ -457,7 +457,9 @@ class TestCli(Env):
             self.assertEqual(discover_url(None, None)[0], "http://env")
         with patch.dict(os.environ, {}, clear=False):
             os.environ.pop("OPENWORK_URL", None)
-            self.assertEqual(discover_url(None, None)[1], "lab default (scripts/config.py)")
+            self.assertEqual(discover_url(None, None)[1], "scripts/config.py")
+            with patch("assessment.context.GATEWAY_URL", None):
+                self.assertEqual(discover_url(None, None), (None, "not found"))
 
 
 if __name__ == "__main__":

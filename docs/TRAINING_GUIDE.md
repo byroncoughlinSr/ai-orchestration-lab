@@ -11,6 +11,8 @@
 
 ---
 
+> **Teaching this lab to a class?** See the two-day course in [docs/course/](course/TRAINER_GUIDE.md). This guide is the background reading: how the lab was built and what was learned.
+
 ## 1. Purpose of the Project
 
 The purpose of this project is to learn AI orchestration through hands-on experimentation.
@@ -205,6 +207,8 @@ Two local services were identified:
 
 - OpenCode service: `127.0.0.1:37091`
 - OpenWork gateway: `127.0.0.1:40943`
+
+> **Update (2026-12-19):** the lab moved from the OpenWork dev build (`~/.config/com.differentai.openwork.dev`, gateway `127.0.0.1:40943`) to the regular build (`~/.config/com.differentai.openwork`, gateway `127.0.0.1:42249`). The lab workspace was re-added and kept its ID, `ws_33e5179fd174`. To keep the project portable, `scripts/config.py` now finds these settings automatically (config folder, gateway port from `openwork-server-state.json`, token file, and the workspace by project path); see the README.
 
 The Python project communicates through the OpenWork gateway.
 

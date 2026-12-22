@@ -11,7 +11,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Iterator
 
-from scripts.config import GATEWAY_URL, TOKEN_FILE, WORKSPACE_ID
+from scripts.config import GATEWAY_URL, PROJECT_ROOT, TOKEN_FILE, WORKSPACE_ID
 
 
 class GatewayError(Exception):
@@ -34,8 +34,15 @@ def load_client_token(token_file: Path | None = None) -> str:
     `token_file` defaults to config.TOKEN_FILE (another machine or install
     can pass its own)."""
 
+    path = token_file or TOKEN_FILE
+    if path is None:
+        raise GatewayError(
+            "OpenWork token file not found: start the OpenWork desktop app "
+            "once, or set OPENWORK_TOKEN_FILE."
+        )
+
     try:
-        credentials = json.loads((token_file or TOKEN_FILE).read_text())
+        credentials = json.loads(path.read_text())
         token = credentials["credentials"]["clientToken"]
 
     except (OSError, json.JSONDecodeError, KeyError, TypeError) as exc:
@@ -49,23 +56,72 @@ def load_client_token(token_file: Path | None = None) -> str:
     return token
 
 
+def gateway_url(base_url: str | None = None) -> str:
+    """The gateway address: `base_url`, else config.GATEWAY_URL."""
+
+    url = base_url or GATEWAY_URL
+    if not url:
+        raise GatewayError(
+            "OpenWork gateway address not found: start OpenWork, or set "
+            "OPENWORK_URL (for example http://127.0.0.1:<port>)."
+        )
+    return url.rstrip("/")
+
+
+_workspace_cache: dict[tuple[str, str], str] = {}
+
+
+def lab_workspace(*, base_url: str | None = None,
+                  token_file: Path | None = None) -> str:
+    """This project's OpenWork workspace ID: config.WORKSPACE_ID if set
+    (OPENWORK_WORKSPACE), else the workspace whose folder is the project
+    folder, found with one read-only GET /workspaces and then cached."""
+
+    if WORKSPACE_ID:
+        return WORKSPACE_ID
+    key = (gateway_url(base_url), str(token_file or TOKEN_FILE))
+    if key not in _workspace_cache:
+        data = request_root("GET", "workspaces", base_url=base_url,
+                            token_file=token_file)
+        items = data.get("workspaces", data) if isinstance(data, dict) else data
+        match = next(
+            (w["id"] for w in items or []
+             if isinstance(w, dict) and w.get("id")
+             and _same_folder(w.get("path"), PROJECT_ROOT)),
+            None,
+        )
+        if match is None:
+            raise GatewayError(
+                f"OpenWork has no workspace for {PROJECT_ROOT}: add the folder "
+                "as a workspace in OpenWork, or set OPENWORK_WORKSPACE."
+            )
+        _workspace_cache[key] = match
+    return _workspace_cache[key]
+
+
+def _same_folder(path: Any, folder: Path) -> bool:
+    try:
+        return isinstance(path, str) and Path(path).resolve() == folder.resolve()
+    except OSError:
+        return False
+
+
 def build_url(path: str, *, base_url: str | None = None,
-              workspace: str | None = None) -> str:
+              workspace: str | None = None,
+              token_file: Path | None = None) -> str:
     """Build a URL for an OpenCode API endpoint in a workspace (default:
-    config.GATEWAY_URL and config.WORKSPACE_ID)."""
+    config.GATEWAY_URL and this project's workspace, see lab_workspace)."""
 
     path = path.lstrip("/")
+    workspace = workspace or lab_workspace(base_url=base_url, token_file=token_file)
 
-    return (
-        f"{(base_url or GATEWAY_URL).rstrip('/')}"
-        f"/w/{workspace or WORKSPACE_ID}/opencode/{path}"
-    )
+    return f"{gateway_url(base_url)}/w/{workspace}/opencode/{path}"
 
 
 def build_root_url(path: str, *, base_url: str | None = None) -> str:
     """URL of a server-level endpoint (/health, /workspaces, ...)."""
 
-    return f"{(base_url or GATEWAY_URL).rstrip('/')}/{path.lstrip('/')}"
+    return f"{gateway_url(base_url)}/{path.lstrip('/')}"
 
 
 def request(
@@ -81,7 +137,8 @@ def request(
     """Send an authenticated request to the OpenCode API of a workspace
     through the OpenWork gateway (defaults: the lab's settings)."""
 
-    return _send(method, build_url(path, base_url=base_url, workspace=workspace),
+    return _send(method, build_url(path, base_url=base_url, workspace=workspace,
+                                   token_file=token_file),
                  path, body, timeout, load_client_token(token_file))
 
 
@@ -191,7 +248,8 @@ def listen_events(
     }
 
     http_request = urllib.request.Request(
-        url=build_url(path, base_url=base_url, workspace=workspace),
+        url=build_url(path, base_url=base_url, workspace=workspace,
+                      token_file=token_file),
         headers=headers,
         method="GET",
     )

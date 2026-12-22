@@ -7,13 +7,14 @@ import json
 import re
 import urllib.error
 import urllib.request
-from pathlib import Path
 
-CFG = Path.home() / ".config/com.differentai.openwork.dev"
-BASE = "http://127.0.0.1:40943"
-WS = "ws_33e5179fd174"
+from scripts.gateway import gateway_url, lab_workspace, load_client_token
 
-TOKEN = json.loads((CFG / "openwork-server-tokens.json").read_text())["credentials"]["clientToken"]
+# Settings come from scripts.config (found automatically); the workspace
+# lookup is itself a read-only GET /workspaces.
+BASE = gateway_url()
+TOKEN = load_client_token()
+WS = lab_workspace()
 
 SECRET_KEY = re.compile(r"token|secret|password|passwd|api[_-]?key|apikey|authorization|cookie|credential|bearer|session[_-]?key|private", re.I)
 

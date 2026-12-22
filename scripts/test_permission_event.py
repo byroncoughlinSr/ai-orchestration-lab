@@ -69,8 +69,9 @@ def print_preview(session_id: str, body: dict[str, Any]) -> None:
 
     print("Request preview (not sent):")
     print("  Method:    POST")
-    print(f"  Workspace: {WORKSPACE_ID}")
-    print(f"  Path:      /w/{WORKSPACE_ID}/opencode/{prompt_path(session_id)}")
+    workspace = WORKSPACE_ID or "<lab workspace, looked up when sent>"
+    print(f"  Workspace: {workspace}")
+    print(f"  Path:      /w/{workspace}/opencode/{prompt_path(session_id)}")
     print("  Auth:      Bearer <redacted>")
     print("  Body:")
     print(json.dumps(body, indent=2))

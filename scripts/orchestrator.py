@@ -31,6 +31,8 @@ Safeguards:
 
 Preview (no network):  python -m scripts.orchestrator
 Live run:              python -m scripts.orchestrator --live
+Topic from a file:     --topic-file PATH (a document the first agent works on;
+                       its text is sent to the model provider)
 Handoff delay:         --handoff-delay SECONDS, or ORCHESTRATOR_HANDOFF_DELAY
 """
 
@@ -47,7 +49,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Protocol
 
-from scripts import sessions, usage
+from scripts import gateway, sessions, usage
 from scripts.agents import CRITIC, RESEARCHER, AgentSpec, critique_task, research_task
 from scripts.config import LOGS_DIR, OUTPUTS_DIR
 from scripts.monitor import BackgroundMonitor, EventMonitor, MonitorState, Record
@@ -59,6 +61,7 @@ CONNECT_TIMEOUT_SECONDS = 20
 MIN_OUTPUT_CHARS = 200
 HANDOFF_DELAY_SECONDS = 60
 HANDOFF_DELAY_ENV = "ORCHESTRATOR_HANDOFF_DELAY"
+MAX_TOPIC_FILE_CHARS = 50_000   # keeps one run within free-tier limits
 
 COMPLETED, PAUSED, FAILED = "completed", "paused", "failed"
 EXIT_CODES = {COMPLETED: 0, FAILED: 1, PAUSED: 2}
@@ -422,6 +425,12 @@ class Orchestrator:
         result = RunResult()
         self.monitor = self.monitor_factory(self.on_record, self.log)
         try:
+            # Find the lab workspace first (read-only GET /workspaces), so a
+            # missing workspace or gateway fails with its real reason.
+            try:
+                self.log(f"Workspace: {gateway.lab_workspace()}")
+            except gateway.GatewayError as exc:
+                raise RunStop(FAILED, f"{exc} Nothing was sent.") from None
             self.monitor.start()
             if not self.monitor.wait_connected(self.connect_timeout):
                 raise RunStop(FAILED, "monitor did not connect; nothing was sent")
@@ -504,11 +513,29 @@ def tee_logger(path: Path) -> Callable[[str], None]:
     return log
 
 
+def read_topic_file(path: Path) -> str:
+    """The text of a topic file (UTF-8), checked for size and content."""
+    try:
+        text = path.read_text(encoding="utf-8").strip()
+    except FileNotFoundError:
+        raise ValueError(f"topic file not found: {path}") from None
+    except (OSError, UnicodeDecodeError) as exc:
+        raise ValueError(f"cannot read topic file {path}: {type(exc).__name__}") from None
+    if not text:
+        raise ValueError(f"topic file is empty: {path}")
+    if len(text) > MAX_TOPIC_FILE_CHARS:
+        raise ValueError(f"topic file has {len(text)} characters; the limit is "
+                         f"{MAX_TOPIC_FILE_CHARS}")
+    return text
+
+
 def preview(topic: str, delay: float = HANDOFF_DELAY_SECONDS,
             timeout: float = TURN_TIMEOUT_SECONDS) -> None:
     """Show what a live run would do. No network."""
     print("Dry run: nothing is sent to OpenWork. Use --live to run.\n")
-    print(f"Topic: {topic}")
+    first_line = topic.splitlines()[0]
+    print(f"Topic: {first_line}" + (
+        f"  [... {len(topic)} characters in all]" if "\n" in topic or len(topic) > 200 else ""))
     for spec in (RESEARCHER, CRITIC):
         print(f"  {spec.name}: agent={spec.agent} model={spec.model_label} "
               f"rules={list(spec.permission_rules)}")
@@ -521,7 +548,11 @@ def preview(topic: str, delay: float = HANDOFF_DELAY_SECONDS,
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--topic", default=DEFAULT_TOPIC)
+    topic = parser.add_mutually_exclusive_group()
+    topic.add_argument("--topic", default=DEFAULT_TOPIC)
+    topic.add_argument("--topic-file", type=Path, metavar="PATH",
+                       help="Read the topic or input document from a text file "
+                            "(its text is sent to the model provider).")
     parser.add_argument("--live", action="store_true",
                         help="Run against OpenWork (default: preview only).")
     parser.add_argument("--timeout", type=float, default=TURN_TIMEOUT_SECONDS,
@@ -536,6 +567,11 @@ def main(argv: list[str] | None = None) -> int:
                  if args.handoff_delay is not None else delay_from_env())
     except ValueError as exc:
         parser.error(str(exc))
+    if args.topic_file is not None:
+        try:
+            args.topic = read_topic_file(args.topic_file)
+        except ValueError as exc:
+            parser.error(str(exc))
 
     if not args.live:
         preview(args.topic, delay, args.timeout)

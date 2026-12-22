@@ -86,6 +86,63 @@ class BuildUrlTests(unittest.TestCase):
         )
 
 
+class SettingsMissingTests(unittest.TestCase):
+    def test_no_token_file_found(self):
+        with mock.patch.object(gateway, "TOKEN_FILE", None):
+            with self.assertRaisesRegex(gateway.GatewayError, "OPENWORK_TOKEN_FILE"):
+                gateway.load_client_token()
+
+    def test_no_gateway_address_found(self):
+        with mock.patch.object(gateway, "GATEWAY_URL", None):
+            with self.assertRaisesRegex(gateway.GatewayError, "OPENWORK_URL"):
+                gateway.build_root_url("health")
+            with self.assertRaisesRegex(gateway.GatewayError, "OPENWORK_URL"):
+                gateway.build_url("event", workspace="ws_x")
+
+
+class LabWorkspaceTests(unittest.TestCase):
+    """lab_workspace(): config value first, else one GET /workspaces matched
+    by the project folder, then cached."""
+
+    def setUp(self):
+        patches = [
+            mock.patch.object(gateway, "WORKSPACE_ID", None),
+            mock.patch.object(gateway, "PROJECT_ROOT", Path("/projects/lab")),
+            mock.patch.object(gateway, "_workspace_cache", {}),
+            mock.patch.object(gateway.Path, "resolve", lambda self: self),
+        ]
+        for patcher in patches:
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.listing = {"workspaces": [
+            {"id": "ws_other", "path": "/home/me/Finances"},
+            {"id": "ws_lab", "path": "/projects/lab"},
+        ]}
+
+    def test_configured_id_wins_without_a_request(self):
+        with mock.patch.object(gateway, "WORKSPACE_ID", "ws_env"), \
+                mock.patch.object(gateway, "request_root") as root:
+            self.assertEqual(gateway.lab_workspace(), "ws_env")
+        root.assert_not_called()
+
+    def test_matches_project_folder_once_and_caches(self):
+        with mock.patch.object(gateway, "request_root", return_value=self.listing) as root:
+            self.assertEqual(gateway.lab_workspace(), "ws_lab")
+            self.assertEqual(gateway.lab_workspace(), "ws_lab")
+        root.assert_called_once_with("GET", "workspaces", base_url=None, token_file=None)
+
+    def test_build_url_uses_found_workspace(self):
+        with mock.patch.object(gateway, "request_root", return_value=self.listing):
+            self.assertEqual(gateway.build_url("event"),
+                             f"{GATEWAY_URL}/w/ws_lab/opencode/event")
+
+    def test_no_matching_workspace(self):
+        listing = {"workspaces": [{"id": "ws_other", "path": "/home/me/Finances"}]}
+        with mock.patch.object(gateway, "request_root", return_value=listing):
+            with self.assertRaisesRegex(gateway.GatewayError, "OPENWORK_WORKSPACE"):
+                gateway.lab_workspace()
+
+
 class RequestTests(unittest.TestCase):
     def setUp(self):
         patcher = mock.patch.object(
